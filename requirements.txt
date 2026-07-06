@@ -1,0 +1,5 @@
+# CogVuln runtime dependencies.
+# Install the vendored PsychSim framework separately: pip install -e ./psychsim
+numpy         # required by the PsychSim core
+pandas        # belief time-series tables
+matplotlib    # only needed for --plot
