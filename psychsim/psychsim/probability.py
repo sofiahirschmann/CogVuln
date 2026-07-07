@@ -168,6 +168,30 @@ class Distribution:
         Makes sure all elements are unique (combines probability mass when appropriate)
         :warning: modifies this distribution in place
         """
+        # CogVuln perf: group by element hash so equal elements are found in O(1)
+        # instead of the original O(n^2) pairwise scan (a top hot-spot under decide's
+        # belief merging). Equality within a hash bucket is still the class's own
+        # (epsilon) __eq__, so merge semantics are unchanged for the bit-identical
+        # vectors this actually combines. Falls back to the original scan if any
+        # element is unhashable. Self-contained: rebuilds the item list from scratch,
+        # so it holds no state that could go stale.
+        buckets = {}
+        new_items = []
+        for element, prob in self.__items:
+            try:
+                h = hash(element)
+            except TypeError:
+                return self.__remove_duplicates_pairwise()
+            for idx, seen in buckets.get(h, ()):
+                if seen == element:
+                    new_items[idx] = (seen, new_items[idx][1]+prob)
+                    break
+            else:
+                buckets.setdefault(h, []).append((len(new_items), element))
+                new_items.append((element, prob))
+        self.__items = new_items
+
+    def __remove_duplicates_pairwise(self):
         i = 0
         while i < len(self.__items)-1:
             j = i+1

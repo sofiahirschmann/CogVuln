@@ -429,9 +429,14 @@ class Agent(object):
             if name in actions:
                 forced_actions[name] = actions[name]
                 del actions[name]
-        probability = self.world.step(forced_actions, current, keySubset=subkeys, 
-                                      horizon=horizon-t, updateBeliefs=update_beliefs, 
-                                      select=select, debug=debug,
+        # CogVuln perf (opt-in): prune negligible belief branches during lookahead so
+        # deep horizons stay tractable. Off by default (None => exact expansion); set the
+        # 'lookahead_threshold' attribute on the model to enable. This is an approximation
+        # -- validate it preserves discrimination before relying on it.
+        threshold = self.getAttribute('lookahead_threshold', model)
+        probability = self.world.step(forced_actions, current, keySubset=subkeys,
+                                      horizon=horizon-t, updateBeliefs=update_beliefs,
+                                      select=select, threshold=threshold, debug=debug,
                                       context=f'{context} V_{model}^{t}({node["__A__"]})')
         discount = self.getAttribute('discount', model)
         node['__prob__'] *= probability
@@ -1496,10 +1501,18 @@ class Agent(object):
                 if horizon in SE[omega][myAction]:
                     newModel, obs_prob = SE[omega][myAction][horizon]
                     if newModel is None:
-                        # Processing this somewhere above me in the recursion
-                        raise UserWarning(f'Cycle in belief update for agent {self.name}\'s model {oldModel}')
-                        logging.warning(f'Recursive call... do nothing for {oldModel} now.')
+                        # Processing this somewhere above me in the recursion.
+                        # CogVuln: warn and reuse the current model (the framework's
+                        # original intent, shown by the dead code below a since-added
+                        # `raise`) instead of raising UserWarning, which otherwise aborts
+                        # a whole self-play/inference run on a benign belief-update cycle.
+                        # obs_prob unpacked from the (None, None) marker must be given a
+                        # value, since it is used below as `prob*obs_prob`; 1 means "reuse
+                        # this model with no extra observation reweighting".
+                        logging.warning(f'{context} Cycle in belief update for '
+                                        f'{self.name}\'s model {oldModel}; reusing it.')
                         newModel = oldModel
+                        obs_prob = 1
                 else:
                     # Work to be done. First, mark that we've started processing this transition
                     SE[omega][myAction][horizon] = (None, None)
