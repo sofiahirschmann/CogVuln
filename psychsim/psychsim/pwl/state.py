@@ -854,6 +854,9 @@ class VectorDistributionSet:
                 distribution = self.distributions[nowSub]
                 items = list(distribution.items())
                 distribution.clear()
+                # CogVuln perf: mutate every vector first and merge once via the
+                # O(n) remove_duplicates, instead of O(n^2) incremental add_prob.
+                new_items = distribution._Distribution__items
                 for vector, prob in items:
                     if nowSub == futureSub:
                         # Kill two birds with one stone
@@ -862,9 +865,10 @@ class VectorDistributionSet:
                     else:
                         del vector[now]
                     if len(vector) > 1:
-                        distribution.add_prob(vector, prob)
+                        new_items.append((vector, prob))
                     elif len(vector) == 1 and debug:
                         assert next(iter(vector.keys())) == keys.CONSTANT
+                distribution.remove_duplicates()
             if nowSub != futureSub:
                 # Kill two birds with two stones
                 if distribution is not None and len(distribution) == 0:

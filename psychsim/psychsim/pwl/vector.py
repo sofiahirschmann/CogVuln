@@ -30,13 +30,28 @@ class KeyedVector(collections.abc.MutableMapping):
 
     def __contains__(self, key):
         return key in self._data
-    
+
+    def get(self, key, default=None):
+        # CogVuln perf: the inherited collections.abc.Mapping.get is a top hot-spot
+        # under decide()'s belief merging (millions of calls from __eq__). Go
+        # straight to the backing dict; behaviour is identical.
+        return self._data.get(key, default)
+
     def __eq__(self, other):
+        # CogVuln perf: compare the backing dicts directly instead of building a
+        # KeysView set-union and calling the slow abc Mapping.get on every element.
+        # Same epsilon semantics; bit-identical vectors (the common belief-merge
+        # case) short-circuit on the exact dict comparison.
+        try:
+            my, yr = self._data, other._data
+        except AttributeError:
+            return NotImplemented
+        if my == yr:
+            return True
         delta = 0
-        tested = {}
-        for key in self.keys() | other.keys():
-            my_value = self.get(key, 0)
-            yr_value = other.get(key, 0)
+        for key in my.keys() | yr.keys():
+            my_value = my.get(key, 0)
+            yr_value = yr.get(key, 0)
             try:
                 delta += abs(my_value-yr_value)
             except TypeError:
